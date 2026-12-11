@@ -1,0 +1,143 @@
+{
+  "benchmark": "bank",
+  "rows": 45211,
+  "target": "y",
+  "baseline_risk": 0.08044502444095464,
+  "rows_retained": 41255,
+  "protected_risk": 0.0375954429766089,
+  "minimum_k": 5,
+  "selection": {
+    "candidates": [
+      {
+        "id": 1,
+        "label": "Fixed / current settings",
+        "passed": true,
+        "pareto": false,
+        "risk": 0.0375954429766089,
+        "loss": 0.0,
+        "suppression_percent": 8.750082944416182,
+        "validation_f1": 0.7237670061021365,
+        "failures": []
+      },
+      {
+        "id": 2,
+        "label": "Adaptive / scale 1",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.03872951272920307,
+        "loss": 0.1979606732874743,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.71716465580587,
+        "failures": []
+      },
+      {
+        "id": 3,
+        "label": "Adaptive / scale 2",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.02579018380482626,
+        "loss": 0.32751985136360623,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.7187881266516395,
+        "failures": []
+      },
+      {
+        "id": 4,
+        "label": "Adaptive / scale 4",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.016787949835217093,
+        "loss": 0.44827033244122005,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.7182179178980805,
+        "failures": []
+      },
+      {
+        "id": 5,
+        "label": "ANJANA / hierarchical search",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.0375954429766089,
+        "loss": 0.0,
+        "suppression_percent": 8.750082944416182,
+        "validation_f1": 0.7260358750887117,
+        "failures": []
+      },
+      {
+        "id": 6,
+        "label": "Fixed / interval 5",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.00035391183171492403,
+        "loss": 1.0,
+        "suppression_percent": 0.00442370219636814,
+        "validation_f1": 0.717723136680499,
+        "failures": []
+      },
+      {
+        "id": 7,
+        "label": "Fixed / interval 10",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.00019906659883656632,
+        "loss": 1.0,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.7175800655316884,
+        "failures": []
+      }
+    ],
+    "selected_id": 5
+  },
+  "final_validation": [
+    {
+      "label": "Non-empty protected dataset",
+      "passed": true
+    },
+    {
+      "label": "Direct identifiers removed",
+      "passed": true
+    },
+    {
+      "label": "Suppression at or below 10%",
+      "passed": true
+    },
+    {
+      "label": "K at or above 5",
+      "passed": true
+    },
+    {
+      "label": "Minimum K agrees with pyCANON",
+      "passed": true
+    }
+  ],
+  "held_out_utility": {
+    "target": "y",
+    "model": "logistic",
+    "seed": 42,
+    "unlabeled_rows": 0,
+    "train_rows": 33908,
+    "test_rows": 11303,
+    "protected_train_rows": 33051,
+    "suppressed_train_rows": 857,
+    "classes_dropped": 0,
+    "training_class_shift": 0.0008089608401587317,
+    "status": "measured",
+    "original": {
+      "accuracy": 0.9043616738918872,
+      "balanced_accuracy": 0.672195325429966,
+      "precision": 0.7925140457394162,
+      "recall": 0.672195325429966,
+      "f1": 0.7109357140182118,
+      "roc_auc": 0.9075771196741284
+    },
+    "protected": {
+      "accuracy": 0.9033884809342653,
+      "balanced_accuracy": 0.672628637376219,
+      "precision": 0.787082612417498,
+      "recall": 0.672628637376219,
+      "f1": 0.7101479619930486,
+      "roc_auc": 0.9085992584094348
+    },
+    "f1_retention": 0.9988919504117879
+  }
+}
