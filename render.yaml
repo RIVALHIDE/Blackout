@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: blackout-backend
+    env: python
+    region: oregon
+    plan: free
+    buildCommand: "pip install -r backend/requirements.txt"
+    startCommand: "uvicorn backend.main:app --host 0.0.0.0 --port $PORT"
+    envVars:
+      - key: BLACKOUT_DATA_DIR
+        value: /opt/render/project/src/.blackout
+      - key: ALLOWED_ORIGINS
+        value: https://blackout-pink.vercel.app
+      - key: PYTHON_VERSION
+        value: "3.12.0"

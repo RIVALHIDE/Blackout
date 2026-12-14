@@ -14,6 +14,7 @@ from zipfile import BadZipFile
 
 from defusedxml.common import DefusedXmlException
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
+from fastapi.middleware.cors import CORSMiddleware
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
@@ -37,6 +38,18 @@ async def lifespan(_app):
 
 
 app = FastAPI(title="Blackout Shield", lifespan=lifespan)
+
+# Configure CORS for production deployment
+ALLOWED_ORIGINS = os.environ.get("ALLOWED_ORIGINS", "").split(",") if os.environ.get("ALLOWED_ORIGINS") else ["http://127.0.0.1:3000", "http://localhost:3000"]
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=ALLOWED_ORIGINS,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 MAX_UPLOAD = 10_000_000
 COOKIE = "blackout_workspace"
 ACTIVE_WORKSPACE_COOKIE = "blackout_active_workspace"

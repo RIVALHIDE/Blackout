@@ -2,9 +2,9 @@
   "name": "blackout-shield",
   "private": true,
   "scripts": {
-    "dev": "next dev --hostname 127.0.0.1",
+    "dev": "next dev",
     "build": "next build",
-    "start": "next start --hostname 127.0.0.1",
+    "start": "next start",
     "check": "tsc --noEmit"
   },
   "dependencies": {
