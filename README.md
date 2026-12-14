@@ -2,6 +2,14 @@
 
 Blackout Shield is a local privacy workstation for profiling datasets, comparing anonymization methods, measuring risk and analytical utility, and controlling protected CSV export.
 
+## 🌐 Live Demo
+
+**Try the deployed application:** [https://blackout-pink.vercel.app/](https://blackout-pink.vercel.app/)
+
+- Frontend hosted on Vercel
+- Backend API hosted on Render
+- Full functionality available online
+
 ## Run locally
 
 From the project root on Linux, start the prepared deployment:
