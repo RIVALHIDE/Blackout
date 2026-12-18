@@ -1,6 +1,7 @@
 """Manage the loopback-only Blackout Shield deployment on Linux."""
 
 import argparse
+import errno
 import fcntl
 import json
 import os
@@ -55,6 +56,19 @@ def terminate(records):
         sleep(0.2)
 
 
+def check_port(name, port):
+    with socket.socket() as listener:
+        # Match the servers' socket reuse so a recent shutdown does not block startup.
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            listener.bind((ADDRESS, port))
+            listener.listen()
+        except OSError as exc:
+            if exc.errno == errno.EADDRINUSE:
+                raise RuntimeError(f"{name} cannot listen on port {port} because it is in use.") from exc
+            raise RuntimeError(f"{name} cannot listen on port {port}. {exc.strerror or exc}") from exc
+
+
 def start():
     records = load()
     if records and all(owned_process(record) and healthy(name) for name, record in records.items()) and len(records) == len(SERVICES):
@@ -62,11 +76,7 @@ def start():
         return
     terminate(records)
     for name, (port, _) in SERVICES.items():
-        with socket.socket() as listener:
-            try:
-                listener.bind((ADDRESS, port))
-            except OSError as exc:
-                raise RuntimeError(f"{name} needs port {port}. An existing service may already be using it.") from exc
+        check_port(name, port)
 
     runtime = ROOT / ".blackout" / "runtime" / "bin" / "python"
     if not runtime.exists():

@@ -18,6 +18,7 @@ export type Dataset = {
   id: string; filename: string; rows: number; columns: Column[]; duplicate_rows: number;
   purpose: string; context: string; source: string; fingerprint: string; created_at: string;
   confirmed: boolean; assessment: Assessment; suggested_target?: string | null; anjana_available?: boolean;
+  primary_key?: string[]; suggested_primary_key?: string[];
 };
 export type Preview = { headers: string[]; rows: (string | null)[][] };
 

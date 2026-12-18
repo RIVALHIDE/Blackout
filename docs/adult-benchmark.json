@@ -29,7 +29,7 @@
         "risk": 0.10266883695218205,
         "loss": 0.477056250466158,
         "suppression_percent": 0.0,
-        "validation_f1": 0.7610370379016818,
+        "validation_f1": 0.762497305370781,
         "failures": []
       },
       {
@@ -40,7 +40,7 @@
         "risk": 0.05574153127975185,
         "loss": 0.6259109276215631,
         "suppression_percent": 0.0,
-        "validation_f1": 0.7648584105376384,
+        "validation_f1": 0.7654930573415698,
         "failures": []
       },
       {
@@ -62,7 +62,7 @@
         "risk": 0.023696995736523778,
         "loss": 0.42857142857142855,
         "suppression_percent": 7.075949755842879,
-        "validation_f1": 0.7654006453808531,
+        "validation_f1": 0.765076048137787,
         "failures": []
       },
       {
@@ -73,7 +73,7 @@
         "risk": 0.000491385399711311,
         "loss": 1.0,
         "suppression_percent": 0.0,
-        "validation_f1": 0.7658270462602976,
+        "validation_f1": 0.7656334534530889,
         "failures": []
       },
       {
@@ -125,12 +125,12 @@
     "training_class_shift": 0.0,
     "status": "measured",
     "original": {
-      "accuracy": 0.8479302297015109,
-      "balanced_accuracy": 0.7662361037280144,
-      "precision": 0.7992640471164238,
-      "recall": 0.7662361037280144,
-      "f1": 0.7802923802518069,
-      "roc_auc": 0.9033488901142077
+      "accuracy": 0.8476845596364083,
+      "balanced_accuracy": 0.7664227355721451,
+      "precision": 0.7986745563115771,
+      "recall": 0.7664227355721451,
+      "f1": 0.7801969919062437,
+      "roc_auc": 0.9033853745348649
     },
     "protected": {
       "accuracy": 0.8374892519346517,
@@ -140,6 +140,104 @@
       "f1": 0.76707960556044,
       "roc_auc": 0.8919036778277079
     },
-    "f1_retention": 0.9830668925831326
-  }
+    "f1_retention": 0.9831870841827342
+  },
+  "query_error": [
+    {
+      "query": "Total row count",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for age",
+      "before": 73,
+      "after": 121,
+      "absolute_error": 48
+    },
+    {
+      "query": "Non-empty count for workclass",
+      "before": 30725,
+      "after": 30725,
+      "absolute_error": 0
+    },
+    {
+      "query": "Non-empty count for fnlwgt",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for education",
+      "before": 16,
+      "after": 660,
+      "absolute_error": 644
+    },
+    {
+      "query": "Non-empty count for education_num",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for marital_status",
+      "before": 7,
+      "after": 893,
+      "absolute_error": 886
+    },
+    {
+      "query": "Distinct non-empty values for occupation",
+      "before": 14,
+      "after": 706,
+      "absolute_error": 692
+    },
+    {
+      "query": "Non-empty count for relationship",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for race",
+      "before": 5,
+      "after": 934,
+      "absolute_error": 929
+    },
+    {
+      "query": "Distinct non-empty values for sex",
+      "before": 2,
+      "after": 593,
+      "absolute_error": 591
+    },
+    {
+      "query": "Non-empty count for capital_gain",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    },
+    {
+      "query": "Non-empty count for capital_loss",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    },
+    {
+      "query": "Non-empty count for hours_per_week",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for native_country",
+      "before": 41,
+      "after": 899,
+      "absolute_error": 858
+    },
+    {
+      "query": "Non-empty count for income",
+      "before": 32561,
+      "after": 32561,
+      "absolute_error": 0
+    }
+  ]
 }

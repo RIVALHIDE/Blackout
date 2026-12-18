@@ -2,8 +2,9 @@ import csv
 import io
 import unittest
 
-from backend.assessment import profile, read_table
+from backend.assessment import profile, read_table, suggest_primary_key
 from backend.protection import Generalization, ProtectionConfig, export_csv, protect
+from backend.relationships import preserve_primary_key, validate_primary_key
 
 
 class ProtectionTests(unittest.TestCase):
@@ -50,3 +51,27 @@ class ProtectionTests(unittest.TestCase):
     def test_csv_quotes_formulas_without_collapsing_distinct_values(self):
         result = export_csv(["data"], [["=1+1"], ["'=1+1"], ["-2"]])
         self.assertEqual(list(csv.reader(io.StringIO(result))), [["data"], ["'=1+1"], ["''=1+1"], ["-2"]])
+
+    def test_preserves_declared_primary_key_after_suppression(self):
+        self.assertEqual(suggest_primary_key(self.columns, len(self.rows)), ["id"])
+        report, header, rows = protect(
+            self.columns, self.rows,
+            ProtectionConfig(k=2, suppression_percent=34, generalizations=self.rules),
+        )
+        header, rows = preserve_primary_key(self.header, self.rows, header, rows, ["id"], report)
+        self.assertEqual(header, self.header)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len({row[0] for row in rows}), 2)
+        self.assertTrue({row[0] for row in rows}.isdisjoint(row[0] for row in self.rows))
+        self.assertEqual(report["actions"][0], {"column": "id", "action": "pseudonymized", "changed_cells": 2})
+        self.assertTrue(report["passed"])
+        self.assertTrue(report["primary_key"]["output_valid"])
+
+    def test_primary_key_requires_complete_unique_combinations(self):
+        header = ["account_id", "entry_id"]
+        rows = [["A", "1"], ["A", "2"]]
+        self.assertEqual(validate_primary_key(header, rows, header), [("A", "1"), ("A", "2")])
+        with self.assertRaisesRegex(ValueError, "unique and complete"):
+            validate_primary_key(header, rows, ["account_id"])
+        with self.assertRaisesRegex(ValueError, "unique and complete"):
+            validate_primary_key(header, [["A", ""]], header)

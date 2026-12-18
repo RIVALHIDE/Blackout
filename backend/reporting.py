@@ -109,7 +109,123 @@ def pdf_report(dataset, run=None):
         table(["Sensitive attribute", "Minimum L", "Maximum T"], [
             [item["column"], item["minimum_l"], percent(item["maximum_t"])] for item in measured["disclosure"]
         ])
+    section("Primary and foreign keys")
+    if run and run.get("primary_key"):
+        key = run["primary_key"]
+        text(f"Primary key: {', '.join(key['columns'])}. Replacement keys issued for {key['retained_rows']:,} retained records.")
+        text(f"Input uniqueness and completeness: {'Pass' if key['input_valid'] else 'Fail'}. "
+             f"Released uniqueness and completeness: {'Pass' if key['output_valid'] else 'Fail'}. "
+             f"Original key values replaced: {'Pass' if key['values_replaced'] else 'Fail'}.")
+    elif run and "primary_key" not in run:
+        text("Primary key preservation was unavailable for this run. Run protection again to validate a declared key.")
+    elif not run and dataset.get("primary_key"):
+        text(f"Declared primary key: {', '.join(dataset['primary_key'])}. Uniqueness and completeness validated during classification.")
+    else:
+        text("No primary key declared.")
+    text("Foreign key references and retained joins are validated in related-table linkage releases.")
     section("Assessment assumptions")
     text("Matching risks are calculated within this dataset using the selected quasi-identifiers. T compares each equivalence class with the overall retained distribution. External linkage and destination access controls require separate review.")
     SimpleDocTemplate(output, title=title, pageCompression=1).build(story, onFirstPage=footer, onLaterPages=footer)
+    return output.getvalue()
+
+
+def linkage_pdf(report):
+    output = io.BytesIO()
+    styles = getSampleStyleSheet()
+    story = []
+
+    def text(value, style="BodyText"):
+        story.append(Paragraph(escape(str(value)), styles[style]))
+
+    text("Blackout Shield / Linkage assessment", "Title")
+    text(f"Target: {report['target']} · Reference: {report['reference']}")
+    if report.get("automatic"):
+        automatic = report["automatic"]
+        text("Automatic detection and protection", "Heading2")
+        for item in automatic["references"]:
+            mapping = ", ".join(f"{pair['target']} → {pair['reference']}" for pair in item["mappings"]) or "No mapped columns"
+            matches = item["joint_matches"] if item["joint_matches"] is not None else "Unavailable"
+            text(f"{item['dataset']}: {item['status']}. {mapping}. Exact joint matches or joins: {matches}.")
+            for identifier in item.get("identifiers", []):
+                protected = identifier.get("protected_matches")
+                text(f"Shared identifier {identifier['target']} → {identifier['reference']}: {identifier['matched_rows']:,} original matches."
+                     + (f" {protected:,} protected matches." if protected is not None else ""))
+        if automatic["status"] == "unassessed":
+            text("Linkage risk unavailable. The protected release is blocked.")
+            text(report["limitations"])
+            SimpleDocTemplate(output, title="Linkage assessment").build(story)
+            return output.getvalue()
+        text(f"Selected policy: {automatic['selected_policy']}.")
+        for candidate in automatic["candidates"]:
+            text(f"{candidate['policy']}: {'Pass' if candidate['passed'] else 'Blocked'}. "
+                 f"Risk above threshold {percent(candidate.get('risk'))}. Suppressed rows {candidate.get('suppressed', 'Unavailable')}.")
+        if automatic.get("transformations"):
+            for rule in automatic["transformations"]:
+                setting = "collapse" if rule.get("collapse") else f"interval {rule['width']}" if rule.get("width") else f"prefix {rule['prefix']}" if rule.get("prefix") else "exact"
+                text(f"{rule['column']}: {setting}.")
+        if automatic.get("omitted_columns"):
+            text(f"Assessment capacity exceeded for {', '.join(automatic['omitted_columns'])}. Release blocked.")
+        text("Risk includes the full mapping and selected partial attribute combinations. Candidate matches are possible links, with identity confirmation restricted to synthetic ground truth.")
+    if report.get("reference_results"):
+        text("Each reference is compared independently. Combined risk uses the highest per-row risk across references.")
+        for item in report["reference_results"]:
+            text(f"{item['reference']} ({', '.join(item['columns'])}): {percent(item['baseline']['above_threshold_rate'])} above threshold before "
+                 f"and {percent(item['protected']['above_threshold_rate'])} after.")
+    text("Baseline and protected exposure", "Heading2")
+    for label, key in (
+        ("Original target", "baseline"), ("Protected target, original denominator", "protected"),
+        ("Original scores for retained rows", "retained_baseline"), ("Protected retained rows", "retained_protected"),
+    ):
+        metrics = report[key]
+        text(f"{label}: {metrics['unique']:,} unique, {metrics['ambiguous']:,} ambiguous, "
+             f"{metrics['unmatched']:,} unmatched. Risk above threshold: {percent(metrics['above_threshold_rate'])}.")
+    text(f"{report['suppressed']:,} rows suppressed. Risk threshold: {percent(report['threshold'])}.")
+    if report["verified_unique"]:
+        text(f"Unique matches confirmed against synthetic ground truth: "
+             f"{report['verified_unique']['before']} before and {report['verified_unique']['after']} after.")
+    if report.get("attacker_models"):
+        text("Attacker assumptions", "Heading2")
+        text("Prosecutor risk assumes the target is present and uses within-table class size. Journalist risk uses compatible candidates in the selected reference.")
+        for label, result in report["attacker_models"].items():
+            text(f"{label.capitalize()} risk above threshold: "
+                 f"{percent(result['baseline']['above_threshold_rate'])} before and "
+                 f"{percent(result['protected']['above_threshold_rate'])} after.")
+    text("Utility and release validation", "Heading2")
+    for query in report["query_error"]:
+        text(f"{query['query']}: {query['before']:,} before and {query['after']:,} after "
+             f"(absolute error {query['absolute_error']:,}).")
+    utility = report["utility"]
+    if utility and utility["status"] == "measured":
+        text(f"Held-out accuracy: {percent(utility['original']['accuracy'])} before and "
+             f"{percent(utility['protected']['accuracy'])} after.")
+    elif utility:
+        text(utility["reason"])
+    for check in report["checks"]:
+        text(f"{'PASS' if check['passed'] else 'FAIL'} / {check['label']}")
+    if report.get("privacy_models"):
+        text("Privacy model comparison", "Heading2")
+        for model in report["privacy_models"]:
+            if model["available"]:
+                text(f"{model['label']}: {'passed' if model['passed'] else 'blocked'}, "
+                     f"average matching risk {percent(model['risk'])}, suppression {model['suppression']:.1f}%.")
+            else:
+                text(f"{model['label']}: no sensitive attribute selected.")
+    if report.get("dp_demo"):
+        dp = report["dp_demo"]
+        text(f"Synthetic noisy count: {dp['noisy']} versus {dp['original']}, absolute error {dp['absolute_error']}, epsilon {dp['epsilon']:.3f}.")
+    text("Primary and foreign keys", "Heading2")
+    text(report["key_validation"])
+    if report["relationship"]:
+        relation = report["relationship"]
+        if relation.get("parent_key"):
+            text(f"Parent key: {', '.join(relation['parent_key'])}. "
+                 f"Child primary key: {', '.join(relation['child_primary_key'])}. "
+                 f"Foreign key: {', '.join(relation['foreign_key'])}.")
+        text(f"Parent-to-child joins: {relation['joined_before']:,} before and "
+             f"{relation['joined_after']:,} after. Child rows omitted: {relation['omitted_visits']:,}.")
+        if relation.get("key_only_child"):
+            text("The child export contains only the declared keys.")
+    text("Assessment limitations", "Heading2")
+    text(report["limitations"])
+    SimpleDocTemplate(output, title="Linkage assessment").build(story)
     return output.getvalue()

@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
-from .assessment import profile, read_table
+from .assessment import MAX_UPLOAD_BYTES, profile, read_table
 from .optimization import optimize
 from .protection import ProtectionConfig, export_csv, protect
 from .utility import enforce_utility_requirement, evaluate_utility
@@ -23,9 +23,9 @@ class PipelinePolicy(BaseModel):
 
 def evaluate_file(source, policy):
     with source.open("rb") as file:
-        payload = file.read(10_000_001)
-    if len(payload) > 10_000_000:
-        raise ValueError("The dataset exceeds the 10 MB input limit.")
+        payload = file.read(MAX_UPLOAD_BYTES + 1)
+    if len(payload) > MAX_UPLOAD_BYTES:
+        raise ValueError(f"The dataset exceeds the {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB input limit.")
     header, rows = read_table(source.name, payload)
     if set(policy.roles) != set(header):
         raise ValueError("The policy must classify every dataset column.")

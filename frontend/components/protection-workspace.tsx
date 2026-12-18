@@ -49,10 +49,11 @@ type Run = {
   utility?: Utility | null;
   optimization?: Search;
   checks: { label: string; passed: boolean }[];
+  primary_key?: { columns: string[]; input_valid: boolean; output_valid: boolean; values_replaced: boolean; retained_rows: number } | null;
   actions: { column: string; action: string; changed_cells: number }[];
   parameters: {
     method?: "fixed" | "adaptive" | "anjana"; partition_scale?: number; k: number; l: number | null; t: number | null; suppression_percent: number;
-    generalizations: { column: string; width: number; collapse: boolean; mapped_categories: number }[];
+    generalizations: { column: string; width: number; prefix?: number; collapse: boolean; mapped_categories: number }[];
   };
 };
 
@@ -72,8 +73,9 @@ function ProtectionForm({ dataset, onStart, running }: { dataset: Dataset; onSta
     setSubmitting(true);
     setError("");
     try {
-      const generalizations = Object.fromEntries((method === "fixed" || method === "anjana" ? Object.entries(rules) : []).flatMap<[string, { width: number } | { collapse: boolean } | { categories: object }]>(([name, rule]) => {
+      const generalizations = Object.fromEntries((method === "fixed" || method === "anjana" ? Object.entries(rules) : []).flatMap<[string, { width: number } | { prefix: number } | { collapse: boolean } | { categories: object }]>(([name, rule]) => {
         if (rule.mode === "interval") return [[name, { width: Number(rule.width) }]];
+        if (rule.mode === "prefix") return [[name, { prefix: Number(rule.width) }]];
         if (rule.mode === "collapse") return [[name, { collapse: true }]];
         if (rule.mode === "mapping") {
           let categories: unknown;
@@ -112,16 +114,18 @@ function ProtectionForm({ dataset, onStart, running }: { dataset: Dataset; onSta
     }
   }
 
-  const quasi = dataset.columns.filter(column => column.role === "quasi");
-  const targets = dataset.columns.filter(column => column.role === "sensitive" || column.role === "other");
-  const hasSensitive = dataset.columns.some(column => column.role === "sensitive");
+  const primaryKey = dataset.primary_key ?? dataset.suggested_primary_key ?? [];
+  const quasi = dataset.columns.filter(column => column.role === "quasi" && !primaryKey.includes(column.name));
+  const targets = dataset.columns.filter(column => (column.role === "sensitive" || column.role === "other") && !primaryKey.includes(column.name));
+  const hasSensitive = dataset.columns.some(column => column.role === "sensitive" && !primaryKey.includes(column.name));
   if (!dataset.confirmed || !quasi.length) {
     return <Section title="Classification required"><p>Confirm the dataset classifications and select at least one quasi-identifier to run protection.</p>
       <Link className="button" href={`/workspace/${dataset.id}/inspect`}>Review classifications →</Link></Section>;
   }
   return <Section title="Privacy configuration">
-    <p>Direct identifiers are removed. Groups that fail K or L are suppressed, then the release gate validates the remaining records.</p>
-    <form onSubmit={submit}>
+    <p>Direct identifiers are removed and primary key values are replaced. Groups that fail K or L are suppressed, then the release gate validates the remaining records.</p>
+    {!!primaryKey.length && <p>Primary key to preserve: <strong>{primaryKey.join(", ")}</strong>. <Link href={`/workspace/${dataset.id}/inspect`}>Review key declaration →</Link></p>}
+    <form id="protection-settings" onSubmit={submit}>
       <fieldset disabled={busy}>
         <legend>Protection strategy</legend>
         <div className="form-grid">
@@ -156,14 +160,17 @@ function ProtectionForm({ dataset, onStart, running }: { dataset: Dataset; onSta
             setRules(previous => ({ ...previous, [column.name]: { ...rule, ...changes } }));
           }
           return <div className="form-grid" key={column.name}>
-            <label>{column.name}<select value={rule.mode} onChange={event => update({ mode: event.target.value })}>
+            <label>{column.name}<select value={rule.mode} onChange={event => update({ mode: event.target.value, width: event.target.value === "prefix" ? "3" : "10" })}>
               <option value="retain">{method === "anjana" ? "Automatic hierarchy" : "Keep values"}</option>
               {column.type !== "text" && <option value="interval">Numeric intervals</option>}
+              <option value="prefix">Text prefix</option>
               <option value="mapping">Category mapping</option>
               <option value="collapse">Replace all with *</option>
             </select></label>
             {rule.mode === "interval" && <label>Interval width for {column.name}
               <input type="number" min="1" max="1000000" required value={rule.width} onChange={event => update({ width: event.target.value })} /></label>}
+            {rule.mode === "prefix" && <label>Prefix length for {column.name}
+              <input type="number" min="1" max="100" required value={rule.width} onChange={event => update({ width: event.target.value })} /></label>}
             {rule.mode === "mapping" && <label>Category map for {column.name}
               <textarea required value={rule.mapping} placeholder={'{"North": "Region A", "East": "Region A"}'}
                 onChange={event => update({ mapping: event.target.value })} /></label>}
@@ -307,17 +314,6 @@ export default function ProtectionWorkspace({ id, view = "protect" }: { id: stri
   }, [activeJob, id]);
 
   return <main className={`content ${final ? "document" : ""}`}>
-    <nav className="workflow" aria-label="Dataset workflow">
-      <Link href={`${base}/inspect`}>02 Inspect</Link><Link href={`${base}/risk`}>03 Assess</Link>
-      <Link href={`${base}/reports/initial`}>04 Initial report</Link>
-      <Link href={`${base}/protect`} aria-current={view === "protect" ? "page" : undefined}>05 Protect</Link>
-      <Link href={`${base}/reports/final`} aria-current={final ? "page" : undefined}>06 Final report</Link>
-    </nav>
-    <nav className="actions print-control" aria-label="Protection details">
-      {(["execution", "optimize", "audit", "release"] as const).map(section => <Link
-        key={section} className="button secondary" aria-current={view === section ? "page" : undefined}
-        href={`${base}/${section}`}>{({ execution: "Execution", optimize: "Optimization", audit: "Audit", release: "Release" })[section]}</Link>)}
-    </nav>
     <div className="title-row">
       <div><p className="micro">{final ? "REPORT 02 / CONFIDENTIAL" : id}</p>
         <h1>{title}</h1>
@@ -327,6 +323,21 @@ export default function ProtectionWorkspace({ id, view = "protect" }: { id: stri
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!dataset && !error && <p role="status">Loading workspace…</p>}
+    {run && (full || view === "release") && <Section title="Release gate">
+        <p role="status">{activeJob ? "A new run is in progress. These checks apply to the previous run."
+          : run.passed ? "Ready to download the protected CSV."
+          : `Release blocked: ${run.checks.find(check => !check.passed)?.label ?? "review the release checks"}.`}</p>
+        <ul className="checklist">{run.checks.map(check => <li key={check.label}>
+          <strong className={check.passed ? "pass" : "error"}>{check.passed ? "PASS" : "FAIL"}</strong> {check.label}
+        </li>)}</ul>
+        <div className="actions print-control">
+          {run.passed && !activeJob && <a className="button" href={`/api/datasets/${id}/release/${run.id}`}>Download protected CSV ↓</a>}
+          <a className="button secondary" href={`/api/datasets/${id}/exports/audit`}>Internal audit ↓</a>
+          <a className="button secondary" href={`/api/datasets/${id}/exports/summary`}>Shareable summary ↓</a>
+          {!run.passed && !activeJob && <Link className="button" href={`${base}/protect#protection-settings`}>Adjust protection settings →</Link>}
+          {!final && <Link className="button secondary" href={`${base}/reports/final`}>View final report →</Link>}
+        </div>
+      </Section>}
     {dataset && view === "protect" && <ProtectionForm dataset={dataset} onStart={setJob} running={activeJob} />}
     {dataset && (view === "execution" || (view === "protect" && job)) && <Section title="Latest execution">
       <p role="status">{job?.stage ?? "No background run has been started."}</p>
@@ -335,7 +346,7 @@ export default function ProtectionWorkspace({ id, view = "protect" }: { id: stri
       {view === "protect" && <Link href={`${base}/execution`}>Open execution monitor →</Link>}
       {view === "execution" && job?.status === "complete" && <Link href={`${base}/reports/final`}>View final report →</Link>}
     </Section>}
-    {dataset && !run && !activeJob && view !== "execution" && view !== "protect" && <p>Run protection to generate validation and audit results.</p>}
+    {dataset && !run && !activeJob && view !== "execution" && view !== "protect" && <p>Run protection to generate validation and audit results. <Link href={`${base}/protect`}>Open Protection Studio →</Link></p>}
     {dataset && run && view !== "execution" && <>
       {full &&
       <Metrics items={[
@@ -343,18 +354,6 @@ export default function ProtectionWorkspace({ id, view = "protect" }: { id: stri
         ["Protected records", run.output_rows.toLocaleString()],
         ["Suppression", pct(run.suppression_percent / 100)],
       ]} />}
-      {(full || view === "release") && <Section title="Release gate">
-        <p role="status">{run.passed ? "Passed. Protected CSV available." : "Blocked. Adjust the protection settings and run validation again."}</p>
-        <ul className="checklist">{run.checks.map(check => <li key={check.label}>
-          <strong className={check.passed ? "pass" : "error"}>{check.passed ? "PASS" : "FAIL"}</strong> {check.label}
-        </li>)}</ul>
-        <div className="actions print-control">
-          {run.passed && <a className="button" href={`/api/datasets/${id}/release/${run.id}`}>Download protected CSV ↓</a>}
-          <a className="button secondary" href={`/api/datasets/${id}/exports/audit`}>Internal audit ↓</a>
-          <a className="button secondary" href={`/api/datasets/${id}/exports/summary`}>Shareable summary ↓</a>
-          {!final && <Link className="button secondary" href={`${base}/reports/final`}>View final report →</Link>}
-        </div>
-      </Section>}
       {full && <Section title="Privacy measurements">
         <Metrics items={[
           ["Baseline matching risk", pct(dataset.assessment.average_risk)],
@@ -374,7 +373,10 @@ export default function ProtectionWorkspace({ id, view = "protect" }: { id: stri
       {full && run.utility && <UtilityReport utility={run.utility} />}
       {(full || view === "audit") && <Section title="Transformation audit">
         {run.events && <ExecutionTimeline events={run.events} />}
-        <p>{run.suppressed_rows.toLocaleString()} rows suppressed. Changed cells count modifications before row suppression.</p>
+        {run.primary_key ? <p>Primary key: <strong>{run.primary_key.columns.join(", ")}</strong>. {run.primary_key.retained_rows.toLocaleString()} retained records received replacement keys. {run.primary_key.output_valid && run.primary_key.values_replaced ? "Key uniqueness and replacement checks passed." : "Key validation failed."}</p>
+          : <p>{run.primary_key === undefined ? "Primary key preservation was unavailable for this run. Run protection again with the updated key declaration." : "No primary key was declared for this run."}</p>}
+        {final && <p>Foreign key and join checks are available in Cross-dataset risk for related-table releases.</p>}
+        <p>{run.suppressed_rows.toLocaleString()} rows suppressed. Generalization counts changes before suppression. Primary key replacement counts retained records.</p>
         {!!run.suppressed_ranges?.length && <details>
           <summary>Suppressed positions in the registered dataset</summary>
           <p className="row-positions">{run.suppressed_ranges.slice(0, 100).map(([start, end]) => start === end ? start : `${start}–${end}`).join(", ")}</p>
@@ -383,7 +385,7 @@ export default function ProtectionWorkspace({ id, view = "protect" }: { id: stri
         <div className="table-scroll"><table><thead><tr><th>Column</th><th>Action</th><th>Changed cells</th><th>Configuration</th></tr></thead>
           <tbody>{run.actions.map(action => {
             const rule = run.parameters.generalizations.find(item => item.column === action.column);
-            const setting = rule?.width ? `Width ${rule.width}` : rule?.collapse ? "Replaced with *" : rule?.mapped_categories ? `${rule.mapped_categories} category mappings` : "—";
+            const setting = action.action === "pseudonymized" ? "Unique replacement key" : rule?.width ? `Width ${rule.width}` : rule?.prefix ? `Prefix ${rule.prefix}` : rule?.collapse ? "Replaced with *" : rule?.mapped_categories ? `${rule.mapped_categories} category mappings` : "—";
             return <tr key={action.column}><th>{action.column}</th><td>{action.action}</td><td>{action.changed_cells.toLocaleString()}</td><td>{setting}</td></tr>;
           })}</tbody>
         </table></div>

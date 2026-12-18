@@ -180,3 +180,24 @@ textarea { display: block; width: 100%; min-height: 70px; margin-top: 6px; paddi
 .sidebar-workspace-name { margin: 0 0 14px; padding: 0 16px; font-weight: 600; overflow-wrap: anywhere; }
 .invite-code { display: block; max-width: 520px; margin: 20px 0; }
 .workspace-main form fieldset > label + .button { margin-top: 12px; }
+
+.linkage-confirm { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.linkage-confirm input { width: auto; margin: 0; }
+
+.comparison-steps { display: flex; flex-wrap: wrap; gap: 8px; padding: 0; margin: 0 0 20px; list-style: none; }
+.comparison-steps li { padding: 6px 10px; border: 1px solid var(--border); }
+.comparison-steps [aria-current="step"] { background: var(--ink); color: var(--paper); }
+.file-queue, .saved-run-list { list-style: none; padding: 0; }
+.file-queue li, .saved-run-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 0; border-bottom: 1px solid var(--border); }
+.saved-run-list p { margin: 4px 0; }
+.readiness { margin: 14px 0; padding: 12px; border-left: 2px solid var(--border); }
+.result-detail { margin: 12px 0; }
+.result-detail > summary { cursor: pointer; padding: 8px 0; }
+.key-options { margin-bottom: 10px; }
+.key-options .linkage-confirm { margin-top: 4px; }
+.mobile-result-cards { display: none; }
+@media (max-width: 640px) {
+  .mobile-result-cards { display: grid; gap: 12px; margin: 12px 0; }
+  .mobile-result-cards section { padding: 8px 0; border-bottom: 1px solid var(--border); }
+  .reference-results-table { display: none; }
+}

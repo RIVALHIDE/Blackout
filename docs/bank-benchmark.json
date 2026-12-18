@@ -139,5 +139,115 @@
       "roc_auc": 0.9085992584094348
     },
     "f1_retention": 0.9988919504117879
-  }
+  },
+  "query_error": [
+    {
+      "query": "Total row count",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Distinct non-empty values for age",
+      "before": 77,
+      "after": 66,
+      "absolute_error": 11
+    },
+    {
+      "query": "Distinct non-empty values for job",
+      "before": 12,
+      "after": 12,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for marital",
+      "before": 3,
+      "after": 3,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for education",
+      "before": 4,
+      "after": 4,
+      "absolute_error": 0
+    },
+    {
+      "query": "Non-empty count for default",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for balance",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for housing",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for loan",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for contact",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for day",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for month",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for duration",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for campaign",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for pdays",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for previous",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for poutcome",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    },
+    {
+      "query": "Non-empty count for y",
+      "before": 45211,
+      "after": 41255,
+      "absolute_error": 3956
+    }
+  ]
 }

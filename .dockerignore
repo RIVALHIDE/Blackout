@@ -1,0 +1,9 @@
+**
+!frontend/
+!frontend/**
+!docs/
+!docs/*-benchmark.json
+frontend/node_modules/
+frontend/.next/
+frontend/*.tsbuildinfo
+frontend/.env*

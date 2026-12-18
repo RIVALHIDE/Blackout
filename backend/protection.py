@@ -19,6 +19,7 @@ def anjana_available():
 
 class Generalization(BaseModel):
     width: int = Field(default=0, ge=0, le=1_000_000)
+    prefix: int = Field(default=0, ge=0, le=100)
     categories: dict[str, str] = Field(default_factory=dict, max_length=200)
     collapse: bool = False
 
@@ -43,6 +44,8 @@ def generalize(value, rule):
         return "*"
     if not value:
         return value
+    if rule.prefix:
+        return value[:rule.prefix] + "*" if len(value) > rule.prefix else value
     if rule.width:
         if not re.fullmatch(r"[+-]?(?:\d{1,14}(?:\.\d{0,10})?|\.\d{1,10})", value):
             raise ValueError("Numeric intervals require plain decimal values of up to 14 whole digits and 10 decimal places.")
@@ -68,7 +71,7 @@ def fit_hierarchy(rows, columns, quasi, rules, config):
     for index in quasi:
         name = columns[index]["name"]
         manual = rules.get(index)
-        if manual and (manual.width or manual.categories or manual.collapse):
+        if manual and (manual.width or manual.prefix or manual.categories or manual.collapse):
             levels[index] = [manual]
         elif columns[index]["type"] in ("numeric", "integer"):
             widths = [Generalization(width=width) for width in (5, 10, 20)]
@@ -113,7 +116,7 @@ def prepare_candidate(columns, rows, config, *, suppress=True, partition=None):
     rules = {index: config.generalizations[protected_columns[index]["name"]]
              for index in quasi if protected_columns[index]["name"] in config.generalizations}
     for index, rule in rules.items():
-        if sum(map(bool, (rule.width, rule.collapse, rule.categories))) > 1:
+        if sum(map(bool, (rule.width, rule.prefix, rule.collapse, rule.categories))) > 1:
             raise ValueError("Choose one generalization method per column.")
         if rule.width and protected_columns[index]["type"] not in ("integer", "numeric"):
             raise ValueError("Numeric intervals can only be applied to numeric columns.")

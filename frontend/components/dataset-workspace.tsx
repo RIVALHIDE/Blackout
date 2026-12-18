@@ -8,28 +8,39 @@ import { Metrics, Section } from "./ui";
 
 type View = "inspect" | "risk" | "report";
 
-function Profile({ dataset, onSave }: { dataset: Dataset; onSave: (dataset: Dataset) => void }) {
+function Profile({ dataset, onSave, fromLinkage }: { dataset: Dataset; onSave: (dataset: Dataset) => void; fromLinkage: boolean }) {
   const [draft, setDraft] = useState<Record<string, Role>>({});
+  const [keyDraft, setKeyDraft] = useState<string[] | null>(null);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const router = useRouter();
   const base = `datasets/${dataset.id}`;
 
+  const primaryKey = keyDraft ?? dataset.primary_key ?? dataset.suggested_primary_key ?? [];
+  const keyDirty = JSON.stringify(primaryKey) !== JSON.stringify(dataset.primary_key ?? []) ||
+    (dataset.primary_key === undefined && !!dataset.suggested_primary_key?.length);
+  const dirty = keyDirty || dataset.columns.some(column => Object.hasOwn(draft, column.name) && draft[column.name] !== column.role);
+
   async function save() {
+    if (dataset.confirmed && dirty && !window.confirm(
+      "Changing classifications or primary keys invalidates protected exports that use this dataset. Save these changes?"
+    )) return;
     setBusy(true);
     setMessage("");
     setError("");
     try {
       const selected = Object.fromEntries(dataset.columns.map(column => [
-        column.name, Object.hasOwn(draft, column.name) ? draft[column.name] : column.role,
+        column.name, primaryKey.includes(column.name) ? "direct" : Object.hasOwn(draft, column.name) ? draft[column.name] : column.role,
       ]));
       onSave(await api<Dataset>(`${base}/classification`, {
         method: "PATCH", headers: { ...mutation, "Content-Type": "application/json" },
-        body: JSON.stringify({ roles: selected }),
+        body: JSON.stringify({ roles: selected, primary_key: primaryKey }),
       }));
       setDraft({});
+      setKeyDraft(null);
       setMessage("Classification confirmed. The assessment has been recalculated.");
+      if (fromLinkage) router.push("/workspace/linkage?resume=1");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -53,17 +64,22 @@ function Profile({ dataset, onSave }: { dataset: Dataset; onSave: (dataset: Data
   return <>
     <Section title="Column classification">
       <p>Review the suggested roles. The matching-risk calculation uses the columns marked as quasi-identifiers.</p>
-      <div className="table-scroll"><table><thead><tr><th>Column</th><th>Type</th><th>Distinct</th><th>Missing</th><th>Role</th></tr></thead>
+      <p>Select the primary key columns, including all parts of a composite key. Blackout validates their uniqueness and replaces their values in the protected dataset. {dataset.primary_key === undefined && !!dataset.suggested_primary_key?.length && `Suggested primary key: ${dataset.suggested_primary_key.join(", ")}.`}</p>
+      <div className="table-scroll"><table><thead><tr><th>Column</th><th>Type</th><th>Distinct</th><th>Missing</th><th>Role</th><th>Primary key</th></tr></thead>
         <tbody>{dataset.columns.map(column => <tr key={column.name}><th>{column.name}</th><td>{column.type}</td><td>{column.distinct}</td><td>{column.missing}</td>
-          <td><select disabled={busy} aria-label={`Role for ${column.name}`} value={Object.hasOwn(draft, column.name) ? draft[column.name] : column.role}
+          <td><select disabled={busy || primaryKey.includes(column.name)} aria-label={`Role for ${column.name}`} value={primaryKey.includes(column.name) ? "direct" : Object.hasOwn(draft, column.name) ? draft[column.name] : column.role}
             onChange={event => setDraft({ ...draft, [column.name]: event.target.value as Role })}>
             {Object.entries(roles).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select></td>
+          </select></td><td><input type="checkbox" aria-label={`Primary key column ${column.name}`} checked={primaryKey.includes(column.name)}
+            disabled={busy || (!primaryKey.includes(column.name) && primaryKey.length >= 8)} onChange={event => setKeyDraft(event.target.checked
+              ? [...primaryKey, column.name] : primaryKey.filter(name => name !== column.name))} /></td>
         </tr>)}</tbody>
       </table></div>
       <div className="actions">
-        <button className="button" disabled={busy} onClick={save}>Confirm classification</button>
-        <Link className="button secondary" href={`/workspace/${dataset.id}/risk`}>View risk →</Link>
+        <button className="button" disabled={busy || (dataset.confirmed && !dirty)} onClick={save}>{dataset.confirmed ? "Save classification changes" : "Confirm classification"}</button>
+        {fromLinkage
+          ? <Link className="button secondary" href="/workspace/linkage?resume=1">Return to comparison →</Link>
+          : <Link className="button secondary" href={`/workspace/${dataset.id}/risk`}>View risk →</Link>}
       </div>
       {message && <p role="status">{message}</p>}
       {error && <p className="error" role="alert">{error}</p>}
@@ -133,10 +149,12 @@ function Risk({ dataset }: { dataset: Dataset }) {
 
 export default function DatasetWorkspace({ id, view }: { id: string; view: View }) {
   const [dataset, setDataset] = useState<Dataset>();
+  const [fromLinkage, setFromLinkage] = useState(false);
   const [error, setError] = useState("");
   const root = `/workspace/${id}`;
   const titles = { inspect: "Dataset inspector", risk: "Privacy risk intelligence", report: "Initial privacy assessment" };
   useEffect(() => {
+    setFromLinkage(new URLSearchParams(window.location.search).get("from") === "linkage");
     const request = new AbortController();
     api<Dataset>(`datasets/${id}`, { signal: request.signal }).then(setDataset).catch((err: Error) => {
       if (!request.signal.aborted) setError(err.message);
@@ -144,24 +162,20 @@ export default function DatasetWorkspace({ id, view }: { id: string; view: View 
     return () => request.abort();
   }, [id]);
   return <main className={`content ${view === "report" ? "document" : ""}`}>
-    <nav className="workflow" aria-label="Dataset workflow">
-      <Link href="/workspace/new">01 Register</Link>
-      {([["inspect", "02 Inspect", "inspect"], ["risk", "03 Assess", "risk"], ["report", "04 Report", "reports/initial"]] as const)
-        .map(([key, label, path]) => <Link aria-current={key === view ? "page" : undefined} key={key} href={`${root}/${path}`}>{label}</Link>)}
-      <Link href={`${root}/protect`}>05 Protect</Link>
-      <Link href={`${root}/reports/final`}>06 Final report</Link>
-    </nav>
     <div className="title-row">
       <div><p className="micro">{view === "report" ? "REPORT 01 / CONFIDENTIAL" : id}</p>
         <h1>{titles[view]}</h1>{dataset && <p className="dataset-name">{dataset.filename}</p>}</div>
       {view === "risk" && dataset && <Link className="button" href={`${root}/reports/initial`}>View initial report →</Link>}
-      {view === "report" && dataset && <a className="button print-control" href={`/api/datasets/${id}/reports/initial`}>Download PDF ↓</a>}
+      {view === "report" && dataset && <div className="actions print-control">
+        <a className="button secondary" href={`/api/datasets/${id}/reports/initial`}>Download PDF ↓</a>
+        <Link className="button" href={`${root}/protect`}>Continue to protection →</Link>
+      </div>}
     </div>
     {error && <p className="error" role="alert">{error}</p>}
     {!dataset && !error && <p role="status">Loading dataset…</p>}
     {dataset && view === "inspect" && <>
       <Metrics items={[["Records", dataset.rows.toLocaleString()], ["Columns", dataset.columns.length], ["Source", dataset.source]]} />
-      <Profile dataset={dataset} onSave={setDataset} />
+      <Profile dataset={dataset} onSave={setDataset} fromLinkage={fromLinkage} />
     </>}
     {dataset && view !== "inspect" && <>
       {view === "report" && <Section title="Dataset and assessment scope">
@@ -176,6 +190,7 @@ export default function DatasetWorkspace({ id, view }: { id: string; view: View 
         </table></div>
       </Section><Section title="Assumptions and sharing limitations">
         <p>Matching risk is estimated as the reciprocal of the equivalence-class size within this dataset. The estimate depends on the selected attributes. Missing quasi-identifier values are grouped together.</p>
+        <p>{dataset.primary_key?.length ? `Declared primary key: ${dataset.primary_key.join(", ")}.` : "Primary key declaration is available in the dataset inspector."} Check foreign keys and required joins in Cross-dataset risk when releasing related tables.</p>
         <p>Before sharing or migrating data, review what identifying information recipients could combine with it and who can access the destination. This assessment measures the registered dataset and leaves external linkage and destination controls unmeasured.</p>
       </Section></>}
     </>}

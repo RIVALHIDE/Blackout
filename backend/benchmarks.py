@@ -14,7 +14,7 @@ from zipfile import ZipFile
 from .assessment import assess, profile, read_table
 from .optimization import optimize
 from .protection import ProtectionConfig
-from .utility import evaluate_utility
+from .utility import compare_count_queries, evaluate_utility
 
 
 BENCHMARKS = {
@@ -23,6 +23,12 @@ BENCHMARKS = {
         "url": "https://archive.ics.uci.edu/dataset/2/adult",
         "quasi": {"age", "occupation", "education", "marital_status", "race", "sex", "native_country"},
         "sensitive": {"income", "capital_gain", "capital_loss"},
+    },
+    "credit": {
+        "name": "UCI Credit Card Default", "filename": "credit_default.csv", "target": "default_payment",
+        "url": "https://archive.ics.uci.edu/dataset/350/default+of+credit+card+clients",
+        "quasi": {"AGE", "SEX", "EDUCATION", "MARRIAGE"},
+        "sensitive": {"LIMIT_BAL", "default_payment"},
     },
     "bank": {
         "name": "UCI Bank Marketing", "filename": "bank_marketing.csv", "target": "y",
@@ -73,6 +79,24 @@ def convert(key, archive):
         for row in csv.reader(io.StringIO(source), skipinitialspace=True):
             if row:
                 writer.writerow(["" if value.strip() == "?" else value.strip() for value in row])
+    elif key == "credit":
+        import xlrd
+
+        workbooks = [name for name in archive.namelist() if name.lower().endswith(".xls")]
+        if len(workbooks) != 1:
+            raise ValueError("Expected one legacy XLS workbook in the official credit archive.")
+        workbook = xlrd.open_workbook(file_contents=read_member(archive, workbooks[0]))
+        sheet = workbook.sheet_by_index(0)
+        if sheet.ncols != 25 or not 3 <= sheet.nrows <= 50002:
+            raise ValueError("The credit benchmark workbook has an unexpected layout.")
+        labels = [str(value).strip() for value in sheet.row_values(1)]
+        if labels[0] != "ID" or "AGE" not in labels or "default" not in labels[-1].lower():
+            raise ValueError("The credit benchmark workbook has unexpected column headers.")
+        labels[-1] = "default_payment"
+        writer.writerow(labels)
+        for index in range(2, sheet.nrows):
+            writer.writerow([int(value) if isinstance(value, float) and value.is_integer() else value
+                             for value in sheet.row_values(index)])
     else:
         if "bank.zip" in archive.namelist():
             with ZipFile(io.BytesIO(read_member(archive, "bank.zip"))) as nested:
@@ -103,7 +127,7 @@ def compare(key):
     columns = benchmark_profile(key, header, rows)
     target = BENCHMARKS[key]["target"]
     config = ProtectionConfig(k=5, suppression_percent=10, utility_target=target, optimize=True)
-    chosen, report, _, _ = optimize(columns, rows, config)
+    chosen, report, protected_header, candidate = optimize(columns, rows, config)
     return {
         "benchmark": key, "rows": len(rows), "target": target,
         "baseline_risk": assess(columns, rows)["average_risk"],
@@ -112,6 +136,10 @@ def compare(key):
         "minimum_k": (report["metrics"] or {}).get("minimum_k"),
         "selection": report["optimization"], "final_validation": report["checks"],
         "held_out_utility": evaluate_utility(columns, rows, chosen),
+        "query_error": compare_count_queries(
+            header, rows, protected_header, candidate,
+            {column["name"] for column in columns if column["role"] == "quasi"},
+        ),
     }
 
 

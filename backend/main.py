@@ -1,5 +1,6 @@
 import csv
 import hashlib
+import io
 import json
 import os
 import secrets
@@ -10,7 +11,7 @@ from pathlib import Path
 from time import perf_counter, time
 from typing import Literal
 from xml.etree.ElementTree import ParseError
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 from defusedxml.common import DefusedXmlException
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request, Response
@@ -18,13 +19,17 @@ from fastapi.middleware.cors import CORSMiddleware
 from openpyxl.utils.exceptions import InvalidFileException
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
-from .assessment import assess, profile, read_table, synthetic_table
+from .assessment import MAX_COLUMNS, MAX_ROWS, MAX_UPLOAD_BYTES, assess, profile, read_table, suggest_primary_key, synthetic_table
+from .automatic_linkage import InputTable, automatic_assessment
 from .benchmarks import BENCHMARKS, benchmark_path, benchmark_profile
+from .linkage import DEMO_PAIRS, LinkageConfig, assess_linkage, synthetic_pair
 from .optimization import optimize
 from .private_counts import EPSILON, QUERY_LIMIT, noisy_count
 from .protection import ProtectionConfig, anjana_available, export_csv, protect
-from .reporting import pdf_report
+from .reporting import linkage_pdf, pdf_report
+from .relationships import preserve_primary_key, validate_primary_key
 from .utility import enforce_utility_requirement, evaluate_utility
 
 @asynccontextmanager
@@ -50,7 +55,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-MAX_UPLOAD = 10_000_000
 COOKIE = "blackout_workspace"
 ACTIVE_WORKSPACE_COOKIE = "blackout_active_workspace"
 DATA_DIR = Path(os.environ.get("BLACKOUT_DATA_DIR", ".blackout"))
@@ -73,6 +77,52 @@ with closing(connect()) as database, database:
             summary TEXT NOT NULL,
             payload BLOB NOT NULL
         )
+    """)
+    database.execute("""
+        CREATE TABLE IF NOT EXISTS linkage_assessments (
+            id TEXT PRIMARY KEY,
+            owner TEXT NOT NULL,
+            target_id TEXT REFERENCES datasets(id) ON DELETE CASCADE,
+            reference_id TEXT REFERENCES datasets(id) ON DELETE CASCADE,
+            report TEXT NOT NULL,
+            rows_csv TEXT NOT NULL,
+            protected_csv TEXT
+        )
+    """)
+    database.execute("""
+        CREATE TABLE IF NOT EXISTS linkage_visit_releases (
+            assessment_id TEXT PRIMARY KEY REFERENCES linkage_assessments(id) ON DELETE CASCADE,
+            visits_csv TEXT NOT NULL
+        )
+    """)
+    database.execute("""
+        CREATE TABLE IF NOT EXISTS linkage_child_inputs (
+            assessment_id TEXT PRIMARY KEY REFERENCES linkage_assessments(id) ON DELETE CASCADE,
+            dataset_id TEXT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE
+        )
+    """)
+    database.execute("""
+        CREATE TRIGGER IF NOT EXISTS delete_child_linkage_assessment
+        BEFORE DELETE ON datasets
+        BEGIN
+            DELETE FROM linkage_assessments
+            WHERE id IN (SELECT assessment_id FROM linkage_child_inputs WHERE dataset_id = OLD.id);
+        END
+    """)
+    database.execute("""
+        CREATE TABLE IF NOT EXISTS linkage_reference_inputs (
+            assessment_id TEXT NOT NULL REFERENCES linkage_assessments(id) ON DELETE CASCADE,
+            dataset_id TEXT NOT NULL REFERENCES datasets(id) ON DELETE CASCADE,
+            PRIMARY KEY (assessment_id, dataset_id)
+        )
+    """)
+    database.execute("""
+        CREATE TRIGGER IF NOT EXISTS delete_additional_reference_assessment
+        BEFORE DELETE ON datasets
+        BEGIN
+            DELETE FROM linkage_assessments
+            WHERE id IN (SELECT assessment_id FROM linkage_reference_inputs WHERE dataset_id = OLD.id);
+        END
     """)
     database.execute("CREATE INDEX IF NOT EXISTS datasets_owner ON datasets(owner)")
     database.execute("""
@@ -157,6 +207,12 @@ class CountQuery(BaseModel):
 
 class Classification(BaseModel):
     roles: dict[str, Literal["direct", "quasi", "sensitive", "other"]]
+    primary_key: list[str] | None = Field(default=None, max_length=8)
+
+
+class AutomaticLinkageRequest(BaseModel):
+    dataset_ids: list[str] = Field(default_factory=list, max_length=7)
+    synthetic_inputs: bool = False
 
 
 def browser_identity(request):
@@ -262,6 +318,11 @@ def list_benchmarks():
             for key, item in BENCHMARKS.items()]
 
 
+@app.get("/api/upload-limits")
+def upload_limits():
+    return {"bytes": MAX_UPLOAD_BYTES, "rows": MAX_ROWS, "columns": MAX_COLUMNS}
+
+
 @app.post("/api/datasets/upload", status_code=201)
 async def upload(
     request: Request,
@@ -270,7 +331,7 @@ async def upload(
     purpose: Literal["research", "machine-learning", "data-sharing"],
     context: Literal["internal", "external", "public"],
     filename: str = Query(default="", max_length=255),
-    benchmark: Literal["adult", "bank"] | None = None,
+    benchmark: Literal["adult", "bank", "credit"] | None = None,
 ):
     owner = workspace_owner(request)
     token = None
@@ -292,11 +353,19 @@ async def upload(
         filename = Path(filename.replace(chr(92), "/")).name
         if Path(filename).suffix.lower() not in {".csv", ".xlsx"}:
             raise HTTPException(422, "Choose a CSV or XLSX file.")
+        declared_size = request.headers.get("content-length", "")
+        if declared_size.isdecimal() and int(declared_size) > MAX_UPLOAD_BYTES:
+            raise HTTPException(413, f"Choose a file up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB.")
         data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > MAX_UPLOAD:
-                raise HTTPException(413, "Choose a file smaller than 10 MB.")
-            data.extend(chunk)
+        try:
+            async for chunk in request.stream():
+                if len(data) + len(chunk) > MAX_UPLOAD_BYTES:
+                    raise HTTPException(413, f"Choose a file up to {MAX_UPLOAD_BYTES // (1024 * 1024)} MiB.")
+                data.extend(chunk)
+        except ClientDisconnect:
+            raise HTTPException(400, "The upload ended before the entire file arrived.") from None
+        if declared_size.isdecimal() and len(data) != int(declared_size):
+            raise HTTPException(400, "The upload ended before the entire file arrived.")
         payload = bytes(data)
     dataset = await run_in_threadpool(register, filename, source, purpose, context, payload, owner, benchmark if source == "benchmark" else None)
     if token:
@@ -308,7 +377,8 @@ async def upload(
 @app.get("/api/datasets/{dataset_id}")
 def dataset_details(dataset_id: str, request: Request):
     summary, _ = load_dataset(dataset_id, request)
-    return {**summary, "anjana_available": anjana_available()}
+    return {**summary, "anjana_available": anjana_available(),
+            "suggested_primary_key": suggest_primary_key(summary["columns"], summary["rows"])}
 
 
 @app.get("/api/datasets/{dataset_id}/preview")
@@ -324,21 +394,42 @@ def preview(dataset_id: str, request: Request, offset: int = Query(0, ge=0), lim
 
 @app.patch("/api/datasets/{dataset_id}/classification")
 def update_classification(dataset_id: str, body: Classification, request: Request):
-    summary, payload = load_dataset(dataset_id, request)
+    owner = workspace_owner(request)
+    summary, payload = load_owned_dataset(dataset_id, owner)
     if set(body.roles) != {column["name"] for column in summary["columns"]}:
         raise HTTPException(422, "Provide a role for every column.")
+    suggested = suggest_primary_key(summary["columns"], summary["rows"])
+    primary_key = body.primary_key if body.primary_key is not None else summary.get("primary_key", suggested)
+    roles = {**body.roles, **{name: "direct" for name in primary_key}}
+    if summary["confirmed"] and summary.get("primary_key", None if suggested else []) == primary_key and all(
+        column["role"] == roles[column["name"]] for column in summary["columns"]
+    ):
+        return summary
+    original = json.dumps(summary)
+    header, rows = read_table(summary["filename"], payload)
+    if primary_key:
+        try:
+            validate_primary_key(header, rows, primary_key)
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
     for column in summary["columns"]:
-        column["role"] = body.roles[column["name"]]
-    _, rows = read_table(summary["filename"], payload)
+        column["role"] = roles[column["name"]]
+    summary["primary_key"] = primary_key
     summary["confirmed"] = True
     summary["assessment"] = assess(summary["columns"], rows)
     with closing(connect()) as database, database:
-        updated = database.execute("UPDATE datasets SET summary = ? WHERE id = ? AND owner = ?",
-                                   (json.dumps(summary), dataset_id, workspace_owner(request)))
+        updated = database.execute("UPDATE datasets SET summary = ? WHERE id = ? AND owner = ? AND summary = ?",
+                                   (json.dumps(summary), dataset_id, owner, original))
         if not updated.rowcount:
-            raise HTTPException(404, "Dataset not found in this workspace.")
+            raise HTTPException(409, "The dataset changed. Reload it before saving classifications.")
         database.execute("DELETE FROM protection_runs WHERE dataset_id = ?", (dataset_id,))
         database.execute("DELETE FROM protection_jobs WHERE dataset_id = ?", (dataset_id,))
+        database.execute("""
+            UPDATE linkage_assessments SET protected_csv = NULL
+            WHERE target_id = ? OR reference_id = ?
+                OR id IN (SELECT assessment_id FROM linkage_child_inputs WHERE dataset_id = ?)
+                OR id IN (SELECT assessment_id FROM linkage_reference_inputs WHERE dataset_id = ?)
+        """, (dataset_id, dataset_id, dataset_id, dataset_id))
     return summary
 
 
@@ -383,19 +474,27 @@ def execute_protection(dataset_id, config, owner, job_id=None):
     if not summary["confirmed"]:
         raise HTTPException(409, "Confirm column classifications before running protection.")
     transition_job(dataset_id, job_id, "running", "Reading dataset")
-    _, rows = read_table(summary["filename"], payload)
+    original_header, rows = read_table(summary["filename"], payload)
+    primary_key = summary.get("primary_key", suggest_primary_key(summary["columns"], summary["rows"]))
+    columns = [{**column, "role": "direct"} if column["name"] in primary_key else column for column in summary["columns"]]
     started = perf_counter()
     if config.min_utility_retention is not None and not config.utility_target:
         raise HTTPException(422, "Select a prediction target to require utility retention.")
     try:
+        if primary_key:
+            validate_primary_key(original_header, rows, primary_key)
         transition_job(dataset_id, job_id, "running", "Comparing candidates" if config.optimize else "Applying protection")
         if config.optimize:
-            config, report, header, candidate = optimize(summary["columns"], rows, config)
+            config, report, header, candidate = optimize(columns, rows, config)
         else:
-            report, header, candidate = protect(summary["columns"], rows, config)
+            report, header, candidate = protect(columns, rows, config)
         if config.utility_target:
             transition_job(dataset_id, job_id, "running", "Evaluating held-out utility")
-        report["utility"] = evaluate_utility(summary["columns"], rows, config)
+        report["utility"] = evaluate_utility(columns, rows, config)
+        if primary_key:
+            header, candidate = preserve_primary_key(original_header, rows, header, candidate, primary_key, report)
+        else:
+            report["primary_key"] = None
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from None
     enforce_utility_requirement(report, config.min_utility_retention)
@@ -409,7 +508,7 @@ def execute_protection(dataset_id, config, owner, job_id=None):
             "max_risk": config.max_risk, "min_utility_retention": config.min_utility_retention,
             "suppression_percent": config.suppression_percent,
             "generalizations": [
-                {"column": name, "width": rule.width, "collapse": rule.collapse,
+                {"column": name, "width": rule.width, "prefix": rule.prefix, "collapse": rule.collapse,
                  "mapped_categories": len(rule.categories)}
                 for name, rule in config.generalizations.items()
             ],
@@ -532,6 +631,7 @@ def export_report(dataset_id: str, kind: Literal["audit", "summary"], request: R
             "suppression_percent": report["suppression_percent"],
             "minimum_k": metrics.get("minimum_k"), "average_matching_risk": metrics.get("average_risk"),
             "maximum_matching_risk": metrics.get("maximum_risk"), "checks": report["checks"],
+            "primary_key": report.get("primary_key"),
             "method_note": "Results apply to selected variables and configured thresholds.",
         }
     return Response(json.dumps(content, indent=2), media_type="application/json",
@@ -725,3 +825,214 @@ def join_workspace(body: InviteCode, request: Request, response: Response):
         database.execute("DELETE FROM workspace_invites WHERE token_hash = ?", (code,))
     select_workspace(response, request, workspace)
     return {"active": workspace}
+
+
+
+def linkage_inputs(config, request, response, *, ensure_owner=True):
+    child = None
+    additional = []
+    child_name = "visits.csv"
+    owner = workspace_owner(request)
+    columns = None
+    original_summaries = ()
+    primary_key = ["patient_id"]
+    if config.target_id is None and config.reference_id is None:
+        if config.additional_references:
+            raise HTTPException(422, "Choose a registered target and first reference before adding references.")
+        if config.relationship:
+            raise HTTPException(422, "Use the built-in visits option for the synthetic demo.")
+        if ensure_owner:
+            owner = owner or set_identity(response, request)
+        target, reference, truth = synthetic_pair()
+        config = config.model_copy(update={"pairs": DEMO_PAIRS, "utility_target": "diagnosis"})
+        target_name, reference_name = "Synthetic hospital", "Synthetic voter-list reference"
+    else:
+        if not config.target_id or not config.reference_id or config.target_id == config.reference_id:
+            raise HTTPException(422, "Choose two different registered datasets.")
+        if not config.synthetic_inputs:
+            raise HTTPException(422, "Confirm that both linkage inputs are synthetic.")
+        target_summary, target_payload = load_owned_dataset(config.target_id, owner)
+        reference_summary, reference_payload = load_owned_dataset(config.reference_id, owner)
+        primary_key = target_summary.get("primary_key", suggest_primary_key(target_summary["columns"], target_summary["rows"]))
+        if not target_summary["confirmed"] or not reference_summary["confirmed"]:
+            raise HTTPException(409, "Confirm the column classifications for both datasets first.")
+        columns = target_summary["columns"], reference_summary["columns"]
+        original_summaries = (target_summary, reference_summary)
+        if target_summary["source"] == "benchmark" or reference_summary["source"] == "benchmark":
+            raise HTTPException(422, "Use synthetic inputs for linkage and run benchmarks separately.")
+        target_name, reference_name = target_summary["filename"], reference_summary["filename"]
+        target = read_table(target_name, target_payload)
+        reference = read_table(reference_name, reference_payload)
+        truth = None
+        input_ids = {config.target_id, config.reference_id}
+        for entry in config.additional_references:
+            if entry.dataset_id in input_ids:
+                raise HTTPException(422, "Every target and reference dataset must be different.")
+            input_ids.add(entry.dataset_id)
+            summary, payload = load_owned_dataset(entry.dataset_id, owner)
+            if summary["source"] == "benchmark" or not summary["confirmed"]:
+                raise HTTPException(422, "Choose a confirmed synthetic dataset for each reference.")
+            name = summary["filename"]
+            additional.append((name, read_table(name, payload), entry.pairs, summary["columns"]))
+            original_summaries += (summary,)
+        if config.relationship:
+            child_id = config.relationship.child_id
+            if child_id in input_ids:
+                raise HTTPException(422, "Choose a separate synthetic child dataset.")
+            child_summary, child_payload = load_owned_dataset(child_id, owner)
+            if child_summary["source"] == "benchmark" or not child_summary["confirmed"]:
+                raise HTTPException(422, "Choose a confirmed synthetic child dataset.")
+            child = (*read_table(child_summary["filename"], child_payload), child_summary["columns"])
+            child_name = child_summary["filename"]
+            original_summaries += (child_summary,)
+    return owner, target, reference, truth, config, columns, original_summaries, target_name, reference_name, child, child_name, additional, primary_key
+
+
+@app.post("/api/linkage/preview")
+def preview_linkage(config: LinkageConfig, request: Request, response: Response):
+    _, target, reference, truth, config, columns, _, _, _, child, _, additional, primary_key = linkage_inputs(config, request, response, ensure_owner=False)
+    try:
+        return assess_linkage(target, reference, config, truth, columns=columns, child=child, preview=True, additional=additional, primary_key=primary_key)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+
+
+@app.post("/api/linkage", status_code=201)
+def run_linkage(config: LinkageConfig, request: Request, response: Response):
+    owner, target, reference, truth, config, columns, original_summaries, target_name, reference_name, child, child_name, additional, primary_key = linkage_inputs(config, request, response)
+    try:
+        report, rows, header, protected, visits = assess_linkage(target, reference, config, truth, columns=columns, child=child, additional=additional, primary_key=primary_key)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return save_linkage_result(owner, config, report, rows, header, protected, visits, original_summaries,
+                               target_name, reference_name, child_name)
+
+
+@app.post("/api/linkage/automatic", status_code=201)
+def run_automatic_linkage(body: AutomaticLinkageRequest, request: Request, response: Response):
+    owner = workspace_owner(request)
+    summaries = []
+    inputs = []
+    truth = None
+    if not body.dataset_ids:
+        owner = owner or set_identity(response, request)
+        target, reference, truth = synthetic_pair()
+        inputs = [InputTable(None, "Synthetic hospital", target, profile(*target), ["patient_id"], True, "diagnosis"),
+                  InputTable(None, "Synthetic voter-list reference", reference, profile(*reference), [], True)]
+    else:
+        if not body.synthetic_inputs:
+            raise HTTPException(422, "Confirm that all uploaded linkage inputs contain synthetic records.")
+        if len(body.dataset_ids) < 2 or len(set(body.dataset_ids)) != len(body.dataset_ids):
+            raise HTTPException(422, "Choose at least two different datasets.")
+        for dataset_id in body.dataset_ids:
+            summary, payload = load_owned_dataset(dataset_id, owner)
+            if summary["source"] == "benchmark":
+                raise HTTPException(422, "Use synthetic files for linkage and run approved benchmarks separately.")
+            table = read_table(summary["filename"], payload)
+            primary_key = summary.get("primary_key", suggest_primary_key(summary["columns"], summary["rows"]))
+            inputs.append(InputTable(dataset_id, summary["filename"], table, summary["columns"], primary_key,
+                                     summary["confirmed"], summary.get("suggested_target")))
+            summaries.append(summary)
+    try:
+        config, report, rows, header, protected, visits, reference_name, child_name = automatic_assessment(inputs[0], inputs[1:], demo_truth=truth)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from None
+    return save_linkage_result(owner, config, report, rows, header, protected, visits, summaries,
+                               inputs[0].name, reference_name, child_name)
+
+
+def save_linkage_result(owner, config, report, rows, header, protected, visits, original_summaries,
+                        target_name, reference_name, child_name):
+    report.update({
+        "id": secrets.token_hex(12), "target": target_name, "reference": reference_name,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "parameters": {"k": config.k, "l": config.l, "t": config.t, "suppression_limit": config.suppression_limit},
+        "release_available": report["passed"],
+    })
+    all_pairs = [*config.pairs, *(pair for source in config.additional_references for pair in source.pairs)]
+    if "automatic" not in report and all(not pair.rule.categories and not pair.rule.collapse for pair in all_pairs):
+        report["configuration"] = config.model_dump()
+    if report["reference_results"]:
+        report["reference_results"][0]["reference"] = reference_name
+    if report["relationship"]:
+        report["relationship"]["child_dataset"] = child_name
+    audit_header = ["target_row", "baseline_candidates", "protected_candidates", "baseline_risk", "protected_risk", "status", "changed_columns"]
+    with closing(connect()) as database, database:
+        database.execute("BEGIN IMMEDIATE")
+        for summary in original_summaries:
+            current = database.execute(
+                "SELECT summary FROM datasets WHERE id = ? AND owner = ?", (summary["id"], owner)
+            ).fetchone()
+            if not current or json.loads(current["summary"]) != summary:
+                raise HTTPException(409, "A selected dataset changed. Run the assessment again.")
+        database.execute("INSERT INTO linkage_assessments VALUES (?, ?, ?, ?, ?, ?, ?)", (
+            report["id"], owner, config.target_id, config.reference_id, json.dumps(report),
+            export_csv(audit_header, rows), export_csv(header, protected) if report["passed"] else None,
+        ))
+        recorded_ids = {config.target_id, config.reference_id, config.relationship.child_id if config.relationship else None}
+        database.executemany(
+            "INSERT INTO linkage_reference_inputs VALUES (?, ?)",
+            [(report["id"], summary["id"]) for summary in original_summaries if summary["id"] not in recorded_ids],
+        )
+        if config.relationship:
+            database.execute("INSERT INTO linkage_child_inputs VALUES (?, ?)",
+                             (report["id"], config.relationship.child_id))
+        if visits is not None and report["passed"]:
+            database.execute("INSERT INTO linkage_visit_releases VALUES (?, ?)",
+                             (report["id"], export_csv(*visits)))
+    return report
+
+
+@app.get("/api/linkage")
+def linkage_history(request: Request, offset: int = Query(0, ge=0, le=1_000_000)):
+    with closing(connect()) as database:
+        rows = database.execute("""
+            SELECT id, json_extract(report, '$.target') AS target,
+                   json_extract(report, '$.reference') AS reference,
+                   json_extract(report, '$.created_at') AS created_at,
+                   json_extract(report, '$.passed') AS passed,
+                   json_extract(report, '$.risk_drop') AS risk_drop,
+                   protected_csv IS NOT NULL AS release_available
+            FROM linkage_assessments WHERE owner = ? ORDER BY rowid DESC LIMIT 26 OFFSET ?
+        """, (workspace_owner(request), offset)).fetchall()
+    return {"items": [dict(row) for row in rows[:25]], "has_more": len(rows) > 25}
+
+
+@app.get("/api/linkage/{assessment_id}")
+def linkage_details(assessment_id: str, request: Request):
+    with closing(connect()) as database:
+        row = database.execute("""
+            SELECT report, protected_csv IS NOT NULL AS release_available
+            FROM linkage_assessments WHERE id = ? AND owner = ?
+        """, (assessment_id, workspace_owner(request))).fetchone()
+    if row is None:
+        raise HTTPException(404, "This saved assessment is unavailable in the current workspace.")
+    return {**json.loads(row["report"]), "release_available": bool(row["release_available"])}
+
+
+@app.get("/api/linkage/{assessment_id}/{kind}")
+def export_linkage(assessment_id: str, kind: Literal["report", "risk", "protected"], request: Request):
+    with closing(connect()) as database:
+        result = database.execute("""
+            SELECT a.report, a.rows_csv, a.protected_csv, v.visits_csv FROM linkage_assessments a
+            LEFT JOIN linkage_visit_releases v ON v.assessment_id = a.id
+            WHERE a.id = ? AND a.owner = ?
+        """, (assessment_id, workspace_owner(request))).fetchone()
+    if result is None:
+        raise HTTPException(404, "Assessment not found in this workspace.")
+    if kind == "protected" and result["protected_csv"] is None:
+        raise HTTPException(409, "The assessment did not pass its protection checks.")
+    if kind == "report":
+        body, media, suffix = linkage_pdf(json.loads(result["report"])), "application/pdf", "pdf"
+    elif kind == "protected" and result["visits_csv"] is not None:
+        archive = io.BytesIO()
+        with ZipFile(archive, "w") as package:
+            relation = json.loads(result["report"])["relationship"]
+            package.writestr("parent.csv" if "parent_key" in relation else "hospital.csv", result["protected_csv"])
+            package.writestr("child.csv" if "parent_key" in relation else "visits.csv", result["visits_csv"])
+        body, media, suffix = archive.getvalue(), "application/zip", "zip"
+    else:
+        body, media, suffix = result["rows_csv" if kind == "risk" else "protected_csv"], "text/csv", "csv"
+    return Response(body, media_type=media, headers={
+        "Content-Disposition": f'attachment; filename="blackout-{assessment_id}-{kind}.{suffix}"',
+    })

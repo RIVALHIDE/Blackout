@@ -7,6 +7,8 @@ from zipfile import ZipFile
 
 from openpyxl import load_workbook
 
+MAX_UPLOAD_BYTES = 50 * 1024 * 1024
+MAX_WORKBOOK_BYTES = 150 * 1024 * 1024
 MAX_ROWS = 50_000
 MAX_COLUMNS = 100
 
@@ -19,7 +21,7 @@ def read_table(filename: str, payload: bytes):
     if extension == ".xlsx":
         with ZipFile(io.BytesIO(payload)) as archive:
             entries = archive.infolist()
-            if len(entries) > 1000 or sum(item.file_size for item in entries) > 50_000_000:
+            if len(entries) > 1000 or sum(item.file_size for item in entries) > MAX_WORKBOOK_BYTES:
                 raise ValueError("The expanded workbook exceeds the size limit.")
         workbook = load_workbook(io.BytesIO(payload), read_only=True, data_only=True, keep_links=False)
         try:
@@ -88,6 +90,16 @@ def profile(header, rows):
             "missing": len(rows) - len(populated), "distinct": len(set(populated)),
         })
     return columns
+
+
+def suggest_primary_key(columns, row_count):
+    candidates = []
+    for column in columns:
+        name = re.sub(r"[^a-z0-9]+", "_", column["name"].lower()).strip("_")
+        if (name == "id" or name.endswith("_id")) and column["distinct"] == row_count and not column["missing"]:
+            candidates.append(column["name"])
+    exact = [name for name in candidates if name.lower() == "id"]
+    return exact if len(exact) == 1 else candidates if len(candidates) == 1 else []
 
 
 def assess(columns, rows):

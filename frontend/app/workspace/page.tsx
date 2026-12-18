@@ -19,7 +19,7 @@ export default function Workspace() {
   const filtered = datasets?.filter(dataset => `${dataset.filename} ${dataset.id}`.toLowerCase().includes(search.trim().toLowerCase()));
 
   return <main className="content">
-    <div className="title-row"><div><p className="micro">01 / WORKSPACE</p><h1>Privacy workspace</h1></div><Link className="button" href="/workspace/new">+ New analysis</Link></div>
+    <div className="title-row"><div><p className="micro">01 / WORKSPACE</p><h1>Privacy workspace</h1></div><div className="actions"><Link className="button" href="/workspace/new">Scan one file</Link><Link className="button secondary" href="/workspace/linkage">Compare datasets</Link></div></div>
     {error && <p className="error" role="alert">{error}</p>}
     {datasets && <Metrics items={[["Datasets", datasets.length], ["Classifications confirmed", datasets.filter(d => d.confirmed).length], ["Review required", datasets.filter(d => !d.confirmed).length]]} />}
     <Section title="Registered datasets">

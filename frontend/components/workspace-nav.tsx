@@ -9,7 +9,7 @@ function Links({ close }: { close?: () => void }) {
   const dataset = pathname.match(/^\/workspace\/(BLK-[A-F0-9]+)\//)?.[1];
   const base = `/workspace/${dataset}`;
   const groups = [
-    { name: "Workspace", links: [["Overview", "/workspace"], ["Register dataset", "/workspace/new"]] },
+    { name: "Workspace", links: [["Overview", "/workspace"], ["Register dataset", "/workspace/new"], ["Cross-dataset risk", "/workspace/linkage"], ["Benchmark dashboard", "/workspace/benchmarks"]] },
     ...(dataset ? [
       { name: "Assessment", links: [["Inspector", `${base}/inspect`], ["Risk intelligence", `${base}/risk`], ["Initial report", `${base}/reports/initial`]] },
       { name: "Protection", links: [["Protection studio", `${base}/protect`], ["Execution monitor", `${base}/execution`], ["Optimization lab", `${base}/optimize`], ["Private counts", `${base}/aggregates`]] },

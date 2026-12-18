@@ -38,7 +38,7 @@ def features(row, columns, target, categorical):
 def score(train, test, columns, target, categorical, model, classes):
     estimator = (
         RandomForestClassifier(n_estimators=60, max_depth=16, random_state=SEED, n_jobs=1)
-        if model == "forest" else LogisticRegression(max_iter=500, random_state=SEED)
+        if model == "forest" else LogisticRegression(max_iter=2000, random_state=SEED)
     )
     pipeline = make_pipeline(DictVectorizer(), estimator)
     x_train = [features(row, columns, target, categorical) for row in train]
@@ -119,7 +119,7 @@ def evaluate_utility(columns, rows, config, *, validation=False):
     original = score(original_train, original_test, predictors, target, set(), config.utility_model, expected_labels)
     generalized = {
         name for name, rule in config.generalizations.items()
-        if rule.width or rule.collapse or rule.categories
+        if rule.width or rule.prefix or rule.collapse or rule.categories
     }
     if partition:
         generalized = {predictors[index]["name"] for index in partition[1]}
@@ -144,3 +144,25 @@ def enforce_utility_requirement(report, threshold):
         "passed": passed,
     })
     report["passed"] = report["passed"] and passed
+
+
+
+def compare_count_queries(header, rows, protected_header, protected_rows, generalized, excluded=()):
+    """Compare the same counts on original and released tables."""
+    comparisons = [{"query": "Total row count", "before": len(rows), "after": len(protected_rows),
+                    "absolute_error": abs(len(rows) - len(protected_rows))}]
+    original_offsets = {name: index for index, name in enumerate(header)}
+    for output_index, name in enumerate(protected_header):
+        if name in excluded:
+            continue
+        source_index = original_offsets[name]
+        if name in generalized:
+            before = len({row[source_index] for row in rows if row[source_index]})
+            after = len({row[output_index] for row in protected_rows if row[output_index]})
+            query = f"Distinct non-empty values for {name}"
+        else:
+            before = sum(bool(row[source_index]) for row in rows)
+            after = sum(bool(row[output_index]) for row in protected_rows)
+            query = f"Non-empty count for {name}"
+        comparisons.append({"query": query, "before": before, "after": after, "absolute_error": abs(before - after)})
+    return comparisons

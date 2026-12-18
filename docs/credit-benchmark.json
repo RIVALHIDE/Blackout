@@ -1,0 +1,295 @@
+{
+  "benchmark": "credit",
+  "rows": 30000,
+  "target": "default_payment",
+  "baseline_risk": 0.0325,
+  "rows_retained": 29109,
+  "protected_risk": 0.016592806348551994,
+  "minimum_k": 5,
+  "selection": {
+    "candidates": [
+      {
+        "id": 1,
+        "label": "Fixed / current settings",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.016592806348551994,
+        "loss": 0.0,
+        "suppression_percent": 2.97,
+        "validation_f1": 0.6341771087377008,
+        "failures": []
+      },
+      {
+        "id": 2,
+        "label": "Adaptive / scale 1",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.0176,
+        "loss": 0.14333333333333334,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.6330427816799757,
+        "failures": []
+      },
+      {
+        "id": 3,
+        "label": "Adaptive / scale 2",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.014366666666666666,
+        "loss": 0.17703333333333332,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.6320339645849379,
+        "failures": []
+      },
+      {
+        "id": 4,
+        "label": "Adaptive / scale 4",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.0122,
+        "loss": 0.20666666666666667,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.6284818884794181,
+        "failures": []
+      },
+      {
+        "id": 5,
+        "label": "ANJANA / hierarchical search",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.016592806348551994,
+        "loss": 0.0,
+        "suppression_percent": 2.97,
+        "validation_f1": 0.6341771087377008,
+        "failures": []
+      },
+      {
+        "id": 6,
+        "label": "Fixed / interval 5",
+        "passed": true,
+        "pareto": false,
+        "risk": 0.0006335022672712724,
+        "loss": 1.0,
+        "suppression_percent": 0.02666666666666667,
+        "validation_f1": 0.629732017216929,
+        "failures": []
+      },
+      {
+        "id": 7,
+        "label": "Fixed / interval 10",
+        "passed": true,
+        "pareto": true,
+        "risk": 0.0002,
+        "loss": 1.0,
+        "suppression_percent": 0.0,
+        "validation_f1": 0.6321346097095355,
+        "failures": []
+      }
+    ],
+    "selected_id": 1
+  },
+  "final_validation": [
+    {
+      "label": "Non-empty protected dataset",
+      "passed": true
+    },
+    {
+      "label": "Direct identifiers removed",
+      "passed": true
+    },
+    {
+      "label": "Suppression at or below 10%",
+      "passed": true
+    },
+    {
+      "label": "K at or above 5",
+      "passed": true
+    },
+    {
+      "label": "Minimum K agrees with pyCANON",
+      "passed": true
+    }
+  ],
+  "held_out_utility": {
+    "target": "default_payment",
+    "model": "logistic",
+    "seed": 42,
+    "unlabeled_rows": 0,
+    "train_rows": 22500,
+    "test_rows": 7500,
+    "protected_train_rows": 21673,
+    "suppressed_train_rows": 827,
+    "classes_dropped": 0,
+    "training_class_shift": 0.001288810962949291,
+    "status": "measured",
+    "original": {
+      "accuracy": 0.8054666666666667,
+      "balanced_accuracy": 0.6086130251545399,
+      "precision": 0.7370408207390111,
+      "recall": 0.6086130251545399,
+      "f1": 0.6263158471688675,
+      "roc_auc": 0.7342660676709165
+    },
+    "protected": {
+      "accuracy": 0.8057333333333333,
+      "balanced_accuracy": 0.6100789362964862,
+      "precision": 0.7369348001659694,
+      "recall": 0.6100789362964862,
+      "f1": 0.6281457162437555,
+      "roc_auc": 0.7346176593119309
+    },
+    "f1_retention": 1.0029216394302645
+  },
+  "query_error": [
+    {
+      "query": "Total row count",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for LIMIT_BAL",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Distinct non-empty values for SEX",
+      "before": 2,
+      "after": 2,
+      "absolute_error": 0
+    },
+    {
+      "query": "Distinct non-empty values for EDUCATION",
+      "before": 7,
+      "after": 5,
+      "absolute_error": 2
+    },
+    {
+      "query": "Distinct non-empty values for MARRIAGE",
+      "before": 4,
+      "after": 3,
+      "absolute_error": 1
+    },
+    {
+      "query": "Distinct non-empty values for AGE",
+      "before": 56,
+      "after": 47,
+      "absolute_error": 9
+    },
+    {
+      "query": "Non-empty count for PAY_0",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_2",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_3",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_4",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_5",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_6",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for BILL_AMT1",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for BILL_AMT2",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for BILL_AMT3",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for BILL_AMT4",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for BILL_AMT5",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for BILL_AMT6",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_AMT1",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_AMT2",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_AMT3",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_AMT4",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_AMT5",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for PAY_AMT6",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    },
+    {
+      "query": "Non-empty count for default_payment",
+      "before": 30000,
+      "after": 29109,
+      "absolute_error": 891
+    }
+  ]
+}

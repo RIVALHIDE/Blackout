@@ -8,7 +8,7 @@ export default function Landing() {
         <p className="micro hero-label">BLACKOUT / REDACTED</p>
         <h1>Data privacy.<br />Without<br />compromise.</h1>
         <p className="hero-copy">Measure identity exposure and see where your dataset needs protection before you share it.</p>
-        <Link className="button" href="/workspace/new">Analyze a dataset ↗</Link>
+        <div className="actions"><Link className="button" href="/workspace/new">Scan one file ↗</Link><Link className="button secondary" href="/workspace/linkage">Compare datasets ↗</Link></div>
       </div>
       <figure className="specimen">
         <figcaption className="micro"><span>ILLUSTRATIVE TRANSFORMATION</span><span>01 / 01</span></figcaption>
