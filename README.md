@@ -82,6 +82,10 @@ Stop the managed deployment before using the same ports for development. Start t
 npm --prefix frontend run dev
 ```
 
+### Vercel frontend deployment
+
+Configure the Vercel project with `frontend` as its Root Directory and Next.js as its framework preset. Enable **Include source files outside of the Root Directory** because the benchmark dashboard imports results from `docs/`. The configuration in `frontend/vercel.json` runs `npm ci` and `npm run build -- --webpack` from that directory. Use the default Next.js output directory and set `BLACKOUT_API_ORIGIN` to the deployed backend URL in the project's environment variables.
+
 ## Single-dataset workflow
 
 1. Register **Synthetic healthcare**, or upload an approved UTF-8 CSV or XLSX file. Upload accepts CSV or XLSX up to 50 MiB, with up to 50,000 rows and 100 columns. XLSX intake reads the first worksheet. The registration screen shows the selected file size and upload progress.
